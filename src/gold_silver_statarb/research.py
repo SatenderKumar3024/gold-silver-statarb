@@ -15,7 +15,14 @@ from statistics import mean, pstdev
 from typing import Any
 
 from gold_silver_statarb.data.market import SCENARIOS, Pair, load_csv, synchronize, synthetic_quotes
-from gold_silver_statarb.models import Kalman, econometrics, log_prices, mean_reversion, ols, trailing_z
+from gold_silver_statarb.models import (
+    Kalman,
+    econometrics,
+    log_prices,
+    mean_reversion,
+    ols,
+    trailing_z,
+)
 from gold_silver_statarb.regime import features, fit_regimes
 from gold_silver_statarb.simulation import Policy, Signal, simulate
 from gold_silver_statarb.validation import (
@@ -63,7 +70,7 @@ def signal_sets(
         a, b = math.log(row.silver.mid), math.log(row.gold.mid)
         ratio = b - a
         residual = static.residual(a, b)
-        rolling = ols(x[-max(window, 50):], y[-max(window, 50):])
+        rolling = ols(x[-max(window, 50) :], y[-max(window, 50) :])
         rolling_residual = rolling.residual(a, b)
         innovation, variance, beta = kalman.step(a, b)
         zs = trailing_z(residual, history, window)
@@ -71,7 +78,7 @@ def signal_sets(
         zroll = trailing_z(rolling_residual, rolling_history, window)
         zk = innovation / math.sqrt(variance)
         latest_return = b - y[-1]
-        recent = [j - i for i, j in zip(y[-window:-1], y[-window + 1:], strict=True)]
+        recent = [j - i for i, j in zip(y[-window:-1], y[-window + 1 :], strict=True)]
         vol = pstdev([*recent, latest_return])
         stable = abs(rolling.beta - static.beta) <= 0.75 and vol <= vol_threshold
         probability = None
@@ -83,10 +90,14 @@ def signal_sets(
         signals["cash"].append(Signal(None, 1.0, False))
         signals["ratio"].append(Signal(zr, 1.0, True))
         signals["static"].append(Signal(zs, static.beta, allowed))
-        signals["rolling"].append(Signal(zroll, rolling.beta, allowed and 0.05 <= rolling.beta <= 5))
+        signals["rolling"].append(
+            Signal(zroll, rolling.beta, allowed and 0.05 <= rolling.beta <= 5)
+        )
         signals["kalman"].append(Signal(zk, beta, dynamic_allowed))
         signals["adaptive"].append(
-            Signal(zk, beta, dynamic_allowed and stable and (probability is None or probability < 0.5))
+            Signal(
+                zk, beta, dynamic_allowed and stable and (probability is None or probability < 0.5)
+            )
         )
         details.append(
             {
@@ -113,9 +124,7 @@ def signal_sets(
         ratios.append(ratio)
         rolling_history.append(rolling_residual)
     original_x, original_y = log_prices(train)
-    residuals = [
-        static.residual(a, b) for a, b in zip(original_x, original_y, strict=True)
-    ]
+    residuals = [static.residual(a, b) for a, b in zip(original_x, original_y, strict=True)]
     return signals, {
         "static_hedge": asdict(static),
         "mean_reversion": mean_reversion(residuals),
@@ -142,7 +151,11 @@ def evaluate(train: list[Pair], test: list[Pair], policy: Policy) -> dict[str, A
         history: Any = result["history"]
         equities = [float(row["equity"]) for row in history]
         metrics = performance(equities, policy.capital)
-        returns = [b / a - 1 for a, b in zip([policy.capital, *equities[:-1]], equities, strict=True) if a > 0]
+        returns = [
+            b / a - 1
+            for a, b in zip([policy.capital, *equities[:-1]], equities, strict=True)
+            if a > 0
+        ]
         interval = block_interval(returns, min(10, len(returns)), 200) if returns else None
         outcomes[name] = {
             "metrics": metrics,
@@ -211,8 +224,16 @@ def experiment(
             }
         )
     dataset = [
-        [r.timestamp.isoformat(), r.gold.timestamp.isoformat(), r.gold.mid, r.gold.spread_bps,
-         r.silver.timestamp.isoformat(), r.silver.mid, r.silver.spread_bps, r.eligible]
+        [
+            r.timestamp.isoformat(),
+            r.gold.timestamp.isoformat(),
+            r.gold.mid,
+            r.gold.spread_bps,
+            r.silver.timestamp.isoformat(),
+            r.silver.mid,
+            r.silver.spread_bps,
+            r.eligible,
+        ]
         for r in rows
     ]
     config = {"policy": asdict(policy), "seed": seed, "scenario": scenario, "source": source}
@@ -241,7 +262,7 @@ def experiment(
     manifest["experiment_id"] = fingerprint(
         [manifest["dataset_sha256"], manifest["config_sha256"], manifest["git_commit"]]
     )
-    return clean(
+    report: dict[str, Any] = clean(
         {
             "manifest": manifest,
             "development": dev,
@@ -252,6 +273,7 @@ def experiment(
             "market": dataset,
         }
     )
+    return report
 
 
 def write_html(report: dict[str, Any], path: Path) -> None:
@@ -259,32 +281,64 @@ def write_html(report: dict[str, Any], path: Path) -> None:
     go = import_module("plotly.graph_objects")
     subplots = import_module("plotly.subplots")
     fig = subplots.make_subplots(
-        rows=4, cols=2,
+        rows=4,
+        cols=2,
         subplot_titles=(
-            "Normalized prices", "Gold/silver ratio", "Hedge coefficients",
-            "Spread and innovation", "Net equity", "Drawdown",
-            "Gold and silver P&L (Kalman)", "Transaction costs (Kalman)",
+            "Normalized prices",
+            "Gold/silver ratio",
+            "Hedge coefficients",
+            "Spread and innovation",
+            "Net equity",
+            "Drawdown",
+            "Gold and silver P&L (Kalman)",
+            "Transaction costs (Kalman)",
         ),
     )
     market = report["market"]
     dates = [r[0] for r in market]
     for name, column in (("Gold", 2), ("Silver", 5)):
-        fig.add_trace(go.Scatter(x=dates, y=[r[column] / market[0][column] for r in market], name=name), row=1, col=1)
+        fig.add_trace(
+            go.Scatter(x=dates, y=[r[column] / market[0][column] for r in market], name=name),
+            row=1,
+            col=1,
+        )
     fig.add_trace(go.Scatter(x=dates, y=[r[2] / r[5] for r in market], name="Ratio"), row=1, col=2)
     details = report["holdout"]["models"]["rows"]
     for name in ("static_beta", "rolling_beta", "kalman_prior_beta"):
-        fig.add_trace(go.Scatter(x=[r["timestamp"] for r in details], y=[r.get(name) for r in details], name=name), row=2, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=[r["timestamp"] for r in details], y=[r.get(name) for r in details], name=name
+            ),
+            row=2,
+            col=1,
+        )
     for name in ("spread_z", "innovation_z"):
-        fig.add_trace(go.Scatter(x=[r["timestamp"] for r in details], y=[r.get(name) for r in details], name=name), row=2, col=2)
+        fig.add_trace(
+            go.Scatter(
+                x=[r["timestamp"] for r in details], y=[r.get(name) for r in details], name=name
+            ),
+            row=2,
+            col=2,
+        )
     for name, outcome in report["holdout"]["strategies"].items():
         history = outcome["simulation"]["history"]
         t = [r["timestamp"] for r in history]
         fig.add_trace(go.Scatter(x=t, y=[r["equity"] for r in history], name=name), row=3, col=1)
-        fig.add_trace(go.Scatter(x=t, y=[r["drawdown"] for r in history], name=name + " DD"), row=3, col=2)
+        fig.add_trace(
+            go.Scatter(x=t, y=[r["drawdown"] for r in history], name=name + " DD"), row=3, col=2
+        )
     history = report["holdout"]["strategies"]["kalman"]["simulation"]["history"]
     for name in ("gold_pnl", "silver_pnl", "costs"):
-        fig.add_trace(go.Scatter(x=[r["timestamp"] for r in history], y=[r[name] for r in history], name=name), row=4, col=2 if name == "costs" else 1)
-    fig.update_layout(height=1400, title="Gold-silver research — " + report["manifest"]["data_kind"])
+        fig.add_trace(
+            go.Scatter(
+                x=[r["timestamp"] for r in history], y=[r[name] for r in history], name=name
+            ),
+            row=4,
+            col=2 if name == "costs" else 1,
+        )
+    fig.update_layout(
+        height=1400, title="Gold-silver research — " + report["manifest"]["data_kind"]
+    )
     fig.write_html(str(path), include_plotlyjs=True)
 
 
@@ -297,18 +351,34 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=Path("research-output"))
     parser.add_argument("--no-html", action="store_true")
     args = parser.parse_args(argv)
-    quotes = load_csv(args.csv) if args.csv else synthetic_quotes(args.observations, args.seed, args.scenario)
+    quotes = (
+        load_csv(args.csv)
+        if args.csv
+        else synthetic_quotes(args.observations, args.seed, args.scenario)
+    )
     rows = synchronize(quotes, timedelta(0))
-    report = experiment(rows, Policy(), "user-supplied" if args.csv else "synthetic", args.seed, args.scenario)
+    report = experiment(
+        rows, Policy(), "user-supplied" if args.csv else "synthetic", args.seed, args.scenario
+    )
     args.output.mkdir(parents=True, exist_ok=True)
     if args.no_html:
         report["manifest"]["artifacts"] = ["research.json"]
-    (args.output / "research.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
+    (args.output / "research.json").write_text(
+        json.dumps(report, indent=2, allow_nan=False), encoding="utf-8"
+    )
     if not args.no_html:
         write_html(report, args.output / "research.html")
-    print(json.dumps({"manifest": report["manifest"], "holdout_metrics": {
-        name: data["metrics"] for name, data in report["holdout"]["strategies"].items()
-    }}, indent=2))
+    print(
+        json.dumps(
+            {
+                "manifest": report["manifest"],
+                "holdout_metrics": {
+                    name: data["metrics"] for name, data in report["holdout"]["strategies"].items()
+                },
+            },
+            indent=2,
+        )
+    )
     return 0
 
 
