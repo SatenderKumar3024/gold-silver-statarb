@@ -68,8 +68,7 @@ class GaussianRegime:
                 self.initial
                 if previous is None
                 else tuple(
-                    sum(previous[i] * self.transition[i][j] for i in range(2))
-                    for j in range(2)
+                    sum(previous[i] * self.transition[i][j] for i in range(2)) for j in range(2)
                 )
             )
             likelihoods = [
