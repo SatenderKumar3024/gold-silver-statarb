@@ -24,18 +24,32 @@ class Policy:
 
     def __post_init__(self) -> None:
         values = (
-            self.capital, self.gross_fraction, self.net_fraction, self.entry, self.exit,
-            self.stop, self.slippage_bps, self.commission_bps, self.drawdown_limit,
-            self.gold_step, self.silver_step,
+            self.capital,
+            self.gross_fraction,
+            self.net_fraction,
+            self.entry,
+            self.exit,
+            self.stop,
+            self.slippage_bps,
+            self.commission_bps,
+            self.drawdown_limit,
+            self.gold_step,
+            self.silver_step,
         )
         if not all(math.isfinite(v) for v in values):
             raise ValueError("nonfinite policy")
         if not (
-            self.capital > 0 and 0 < self.gross_fraction <= 1
-            and 0 <= self.net_fraction <= 1 and 0 <= self.exit < self.entry < self.stop
-            and self.max_hold >= 1 and self.delay >= 1
-            and self.slippage_bps >= 0 and self.commission_bps >= 0
-            and 0 < self.drawdown_limit < 1 and self.gold_step > 0 and self.silver_step > 0
+            self.capital > 0
+            and 0 < self.gross_fraction <= 1
+            and 0 <= self.net_fraction <= 1
+            and 0 <= self.exit < self.entry < self.stop
+            and self.max_hold >= 1
+            and self.delay >= 1
+            and self.slippage_bps >= 0
+            and self.commission_bps >= 0
+            and 0 < self.drawdown_limit < 1
+            and self.gold_step > 0
+            and self.silver_step > 0
         ):
             raise ValueError("invalid execution policy")
 
@@ -63,9 +77,7 @@ class Leg:
         elif self.quantity * target <= 0:
             self.basis = price
         elif abs(target) > abs(self.quantity):
-            self.basis = (
-                abs(self.quantity) * self.basis + abs(delta) * price
-            ) / abs(target)
+            self.basis = (abs(self.quantity) * self.basis + abs(delta) * price) / abs(target)
         self.quantity = target
         return delta
 
@@ -136,9 +148,7 @@ def fill(book: Portfolio, row: Pair, g: float, s: float, policy: Policy) -> dict
     }
 
 
-def simulate(
-    rows: list[Pair], signals: list[Signal], policy: Policy
-) -> dict[str, object]:
+def simulate(rows: list[Pair], signals: list[Signal], policy: Policy) -> dict[str, object]:
     """Signals at t; orders no earlier than t+delay; no live execution."""
     if len(rows) != len(signals) or not rows:
         raise ValueError("matched nonempty input required")
@@ -191,19 +201,29 @@ def simulate(
         gross, net = book.exposure(row)
         suspended = suspended or drawdown >= policy.drawdown_limit
         risk_exit = (
-            suspended or equity <= 0 or gross > max(equity, 0) * policy.gross_fraction
+            suspended
+            or equity <= 0
+            or gross > max(equity, 0) * policy.gross_fraction
             or abs(net) > max(equity, 0) * policy.net_fraction
         )
         if pending is None:
             if direction and (
-                risk_exit or i - entered >= policy.max_hold or not signal.allowed
-                or (signal.z is not None and (abs(signal.z) <= policy.exit
-                                              or abs(signal.z) >= policy.stop))
+                risk_exit
+                or i - entered >= policy.max_hold
+                or not signal.allowed
+                or (
+                    signal.z is not None
+                    and (abs(signal.z) <= policy.exit or abs(signal.z) >= policy.stop)
+                )
             ):
                 pending = (i + policy.delay, 0, 1.0)
             elif (
-                not direction and not suspended and row.eligible and signal.allowed
-                and signal.z is not None and math.isfinite(signal.z)
+                not direction
+                and not suspended
+                and row.eligible
+                and signal.allowed
+                and signal.z is not None
+                and math.isfinite(signal.z)
                 and policy.entry <= abs(signal.z) < policy.stop
             ):
                 pending = (i + policy.delay, -1 if signal.z > 0 else 1, signal.beta)
