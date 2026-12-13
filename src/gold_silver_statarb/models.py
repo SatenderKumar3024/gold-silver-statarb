@@ -108,10 +108,7 @@ class Kalman:
         m10, m11 = -k1, 1 - k1 * h
         self.p00 = a * m00**2 + 2 * b * m00 * m01 + c * m01**2 + self.r * k0**2
         self.p11 = a * m10**2 + 2 * b * m10 * m11 + c * m11**2 + self.r * k1**2
-        self.p01 = (
-            a * m00 * m10 + b * (m00 * m11 + m01 * m10) + c * m01 * m11
-            + self.r * k0 * k1
-        )
+        self.p01 = a * m00 * m10 + b * (m00 * m11 + m01 * m10) + c * m01 * m11 + self.r * k0 * k1
         if min(self.p00, self.p11) < 0 or self.p00 * self.p11 - self.p01**2 < -1e-14:
             raise ValueError("invalid posterior covariance")
         return innovation, variance, prior_beta
