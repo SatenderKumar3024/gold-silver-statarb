@@ -1,0 +1,22 @@
+name: Research task
+description: Specify a reproducible quantitative research improvement
+title: "research: "
+body:
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hypothesis and requirement
+    validations:
+      required: true
+  - type: textarea
+    id: methodology
+    attributes:
+      label: Data, method, assumptions and temporal split
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Numerical and software acceptance criteria
+    validations:
+      required: true
