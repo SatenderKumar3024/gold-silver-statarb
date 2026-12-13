@@ -15,8 +15,7 @@ def paired_volatility(gold_returns: list[float], silver_returns: list[float], be
     if not math.isfinite(beta) or beta <= 0:
         raise ValueError("positive finite hedge required")
     values = [
-        (g - beta * s) / (1 + beta)
-        for g, s in zip(gold_returns, silver_returns, strict=True)
+        (g - beta * s) / (1 + beta) for g, s in zip(gold_returns, silver_returns, strict=True)
     ]
     if not all(math.isfinite(v) for v in values):
         raise ValueError("nonfinite hedge returns")
@@ -94,11 +93,13 @@ def shocked_pair(row: Pair, gold_shock: float, silver_shock: float, spread_facto
     return replace(
         row,
         gold=replace(
-            row.gold, mid=row.gold.mid * (1 + gold_shock),
+            row.gold,
+            mid=row.gold.mid * (1 + gold_shock),
             spread_bps=row.gold.spread_bps * spread_factor,
         ),
         silver=replace(
-            row.silver, mid=row.silver.mid * (1 + silver_shock),
+            row.silver,
+            mid=row.silver.mid * (1 + silver_shock),
             spread_bps=row.silver.spread_bps * spread_factor,
         ),
     )
