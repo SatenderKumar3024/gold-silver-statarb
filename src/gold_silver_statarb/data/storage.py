@@ -16,7 +16,8 @@ def load_quotes(path: Path) -> list[Quote]:
         raise ValueError("expected a local CSV or Parquet file")
     pq = import_module("pyarrow.parquet")
     table = pq.read_table(
-        path, columns=["timestamp", "symbol", "mid", "spread_bps"],
+        path,
+        columns=["timestamp", "symbol", "mid", "spread_bps"],
         arrow_extensions_enabled=False,
     )
     result = []
@@ -49,16 +50,15 @@ def write_parquet(path: Path, quotes: list[Quote]) -> None:
     pq.write_table(table, path)
 
 
-def session_filter(
-    quotes: list[Quote], intervals: list[tuple[datetime, datetime]]
-) -> list[Quote]:
+def session_filter(quotes: list[Quote], intervals: list[tuple[datetime, datetime]]) -> list[Quote]:
     """Apply supplied half-open UTC sessions; never infer broker holidays."""
     if not intervals or any(
         a.utcoffset() is None or b.utcoffset() is None or a >= b for a, b in intervals
     ):
         raise ValueError("invalid explicit session calendar")
     return [
-        q for q in quotes
+        q
+        for q in quotes
         if any(a.astimezone(UTC) <= q.timestamp < b.astimezone(UTC) for a, b in intervals)
     ]
 
