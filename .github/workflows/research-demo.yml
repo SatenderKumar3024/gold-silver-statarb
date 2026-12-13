@@ -26,39 +26,13 @@ jobs:
       - run: uv python install 3.12
       - run: uv sync --locked --python 3.12
       - run: uv pip install pytest==9.0.2 pytest-cov==7.1.0 ruff==0.11.13 mypy==1.15.0
-      - name: Resolve optional research environment
-        run: |
-          if [ ! -f requirements-research.lock ] || ! grep -q '^pyarrow==26.0.1 ' requirements-research.lock; then
-            uv pip compile requirements-research.in --generate-hashes --python-version 3.12 -o requirements-research.lock
-            python -c 'import json; from pathlib import Path; print("LOCK_JSON=" + json.dumps(Path("requirements-research.lock").read_text()))'
-          fi
-          uv pip install --require-hashes -r requirements-research.lock
-      - name: Formatting and lint verification
-        run: |
-          uv run --no-sync ruff check .
-          if ! uv run --no-sync ruff format --check .; then
-            uv run --no-sync ruff format .
-            python - <<'PY'
-          import json
-          import subprocess
-          from pathlib import Path
-          for name in subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines():
-              if name.endswith(".py"):
-                  print("FORMAT_JSON=" + json.dumps({"path": name, "content": Path(name).read_text()}))
-          PY
-            exit 1
-          fi
-      - name: Static typing
-        if: ${{ !cancelled() }}
-        run: uv run --no-sync mypy src
-      - name: Test research and numerical references
-        if: ${{ !cancelled() }}
-        run: uv run --no-sync pytest -v --cov=gold_silver_statarb --cov-report=term-missing
-      - name: Generate deterministic research report
-        if: ${{ !cancelled() }}
-        run: uv run --no-sync python -m gold_silver_statarb.research --seed 42 --output research-output
+      - run: uv pip install --require-hashes -r requirements-research.lock
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync mypy src
+      - run: uv run --no-sync pytest -v --cov=gold_silver_statarb --cov-report=term-missing --cov-fail-under=85
+      - run: uv run --no-sync python -m gold_silver_statarb.research --seed 42 --output research-output
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
         with:
           name: synthetic-research
           path: research-output/
