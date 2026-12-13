@@ -24,6 +24,7 @@ from gold_silver_statarb.models import (
     trailing_z,
 )
 from gold_silver_statarb.regime import features, fit_regimes
+from gold_silver_statarb.risk import legging_stress, paired_volatility, shocked_pair, volatility_scale
 from gold_silver_statarb.simulation import Policy, Signal, simulate
 from gold_silver_statarb.validation import (
     block_interval,
@@ -41,6 +42,15 @@ def signal_sets(
 ) -> tuple[dict[str, list[Signal]], dict[str, object]]:
     """All fitted parameters are training-only; dynamic updates are forward-only."""
     eligible_training(train)
+    if window < 3 or window > len(train):
+        raise ValueError("invalid trailing window")
+    if test and (test[0].timestamp <= train[-1].timestamp or any(
+        a.timestamp >= b.timestamp for a, b in zip(test[:-1], test[1:], strict=True)
+    )):
+        raise ValueError("test observations must follow training chronologically")
+    step = train[1].timestamp - train[0].timestamp
+    previous_time = train[-1].timestamp
+    grid_broken = False
     x, y = log_prices(train)
     static = ols(x, y)
     kalman = Kalman.from_fit(static, mean(x))
@@ -49,6 +59,8 @@ def signal_sets(
     rolling_history: list[float] = []
     returns = [b - a for a, b in zip(y[:-1], y[1:], strict=True)]
     vol_threshold = 2 * pstdev(returns)
+    silver_returns = [b - a for a, b in zip(x[:-1], x[1:], strict=True)]
+    target_vol = paired_volatility(returns, silver_returns, max(0.05, static.beta))
     regime = None
     prior = None
     center, scale = 0.0, 1.0
@@ -62,10 +74,12 @@ def signal_sets(
     signals: dict[str, list[Signal]] = {name: [] for name in MODELS}
     details: list[dict[str, object]] = []
     for row in test:
-        if not row.eligible:
+        grid_broken = grid_broken or not row.eligible or row.timestamp - previous_time != step
+        previous_time = row.timestamp
+        if grid_broken:
             for name in MODELS:
                 signals[name].append(Signal(None, 1.0, False))
-            details.append({"timestamp": row.timestamp.isoformat(), "eligible": False})
+            details.append({"timestamp": row.timestamp.isoformat(), "eligible": False, "reason": "refit required after stale or irregular grid"})
             continue
         a, b = math.log(row.silver.mid), math.log(row.gold.mid)
         ratio = b - a
@@ -87,16 +101,20 @@ def signal_sets(
             probability = prior[1]
         allowed = screened and 0.05 <= static.beta <= 5
         dynamic_allowed = allowed and 0.05 <= beta <= 5
+        silver_recent = [j - i for i, j in zip(x[-window:-1], x[-window + 1 :], strict=True)]
+        realized = paired_volatility([*recent, latest_return], [*silver_recent, a - x[-1]], max(0.05, beta))
+        size_scale = volatility_scale(realized, max(target_vol, 1e-8))
         signals["cash"].append(Signal(None, 1.0, False))
         signals["ratio"].append(Signal(zr, 1.0, True))
         signals["static"].append(Signal(zs, static.beta, allowed))
         signals["rolling"].append(
-            Signal(zroll, rolling.beta, allowed and 0.05 <= rolling.beta <= 5)
+            Signal(zroll, rolling.beta, allowed and 0.05 <= rolling.beta <= 5, size_scale, True)
         )
-        signals["kalman"].append(Signal(zk, beta, dynamic_allowed))
+        signals["kalman"].append(Signal(zk, beta, dynamic_allowed, size_scale, True))
         signals["adaptive"].append(
             Signal(
-                zk, beta, dynamic_allowed and stable and (probability is None or probability < 0.5)
+                zk, beta, dynamic_allowed and stable and (probability is None or probability < 0.5),
+                size_scale, True,
             )
         )
         details.append(
@@ -115,6 +133,8 @@ def signal_sets(
                 "spread_z": zs,
                 "innovation_z": zk,
                 "stable_regime": stable,
+                "paired_volatility": realized,
+                "volatility_size_scale": size_scale,
                 "high_variance_probability": probability,
             }
         )
@@ -125,9 +145,13 @@ def signal_sets(
         rolling_history.append(rolling_residual)
     original_x, original_y = log_prices(train)
     residuals = [static.residual(a, b) for a, b in zip(original_x, original_y, strict=True)]
+    try:
+        reversion = mean_reversion(residuals)
+    except ValueError:
+        reversion = {"phi": None, "mu": None, "kappa": None, "sigma": None, "half_life": None}
     return signals, {
         "static_hedge": asdict(static),
-        "mean_reversion": mean_reversion(residuals),
+        "mean_reversion": reversion,
         "hmm_status": hmm_status,
         "hmm_transition": regime.transition if regime is not None else None,
         "volatility_threshold": vol_threshold,
@@ -190,7 +214,7 @@ def experiment(
     train_slice, dev_slice, holdout_slice = partitions(len(rows))
     train, development, holdout = rows[train_slice], rows[dev_slice], rows[holdout_slice]
     dev = evaluate(train, development, policy)
-    # No tuning on the holdout: use the same predefined policy and original train.
+    # No tuning on holdout: freeze policy, refit models on all pre-holdout data.
     final = evaluate(train + development, holdout, policy)
     sensitivity = []
     for multiplier in (0.0, 1.0, 3.0):
@@ -209,6 +233,16 @@ def experiment(
                 },
             }
         )
+    parameter_sensitivity = []
+    for entry in (1.5, 2.0, 2.5):
+        variant = replace(policy, entry=entry, exit=min(policy.exit, entry / 2), stop=max(policy.stop, entry + 0.5))
+        result = evaluate(train, development, variant)
+        parameter_sensitivity.append({"entry": entry, "returns": {name: data["metrics"]["total_return"] for name, data in result["strategies"].items()}})
+    stress = []
+    if len(holdout) > 3 and holdout[0].eligible:
+        stress_rows = [holdout[0], *[shocked_pair(r, 0.05, -0.05, 3) for r in holdout[1:4]]]
+        for reject in (False, True):
+            stress.append(legging_stress(stress_rows, 1.0, policy, 2, reject))
     walk = []
     preholdout = train + development
     for tr, te in walk_windows(len(preholdout), len(train), max(25, len(development) // 2)):
@@ -252,7 +286,7 @@ def experiment(
         "instrument_units": "USD per troy ounce; quantities in synthetic ounces",
         "observations": len(rows),
         "splits": {"train": len(train), "development": len(development), "holdout": len(holdout)},
-        "attempted_configurations": 3,
+        "attempted_configurations": 7,
         "model_selection": "none; fixed policy; development-only sensitivity",
         "dependencies": versions,
         "runtime_seconds": time.perf_counter() - start,
@@ -268,6 +302,8 @@ def experiment(
             "development": dev,
             "holdout": final,
             "cost_sensitivity": sensitivity,
+            "parameter_sensitivity": parameter_sensitivity,
+            "legging_stress": stress,
             "walk_forward": walk,
             "market_features": features(rows),
             "market": dataset,
