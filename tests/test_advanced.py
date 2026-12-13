@@ -53,7 +53,8 @@ def test_calibration_retains_failures(monkeypatch) -> None:
     assert calibration.calibration_study()["status"] == "unavailable"
     monkeypatch.setattr(calibration, "find_spec", lambda _: True)
     monkeypatch.setattr(
-        calibration, "econometrics",
+        calibration,
+        "econometrics",
         lambda x, y: {"engle_granger_p": 0.04, "screen_passed": True},
     )
     result = calibration.calibration_study((7, 19))
@@ -71,7 +72,10 @@ def test_calibration_retains_failures(monkeypatch) -> None:
 
 def test_cli_and_report_wiring(tmp_path, monkeypatch) -> None:
     path = tmp_path / "run"
-    assert main(["--observations", "250", "--no-html", "--skip-calibration", "--output", str(path)]) == 0
+    assert (
+        main(["--observations", "250", "--no-html", "--skip-calibration", "--output", str(path)])
+        == 0
+    )
     report = json.loads((path / "research.json").read_text())
     assert report["manifest"]["data_kind"] == "synthetic"
     assert len(report["parameter_sensitivity"]) == 3
@@ -95,7 +99,9 @@ def test_cli_and_report_wiring(tmp_path, monkeypatch) -> None:
     figure = Figure()
     go = SimpleNamespace(Scatter=lambda **kw: kw, Bar=lambda **kw: kw, Heatmap=lambda **kw: kw)
     subplot = SimpleNamespace(make_subplots=lambda **kw: figure)
-    monkeypatch.setattr(reporting, "import_module", lambda name: go if name.endswith("graph_objects") else subplot)
+    monkeypatch.setattr(
+        reporting, "import_module", lambda name: go if name.endswith("graph_objects") else subplot
+    )
     reporting.write_html(report, path / "wiring.html")
     assert (1, 1) in figure.panels and (10, 2) in figure.panels
     assert len(figure.panels) >= 19
