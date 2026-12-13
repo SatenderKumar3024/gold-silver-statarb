@@ -9,12 +9,14 @@ import platform
 import time
 from dataclasses import asdict, replace
 from datetime import timedelta
-from importlib import import_module, metadata
+from importlib import metadata
 from pathlib import Path
 from statistics import mean, pstdev
 from typing import Any
 
-from gold_silver_statarb.data.market import SCENARIOS, Pair, load_csv, synchronize, synthetic_quotes
+from gold_silver_statarb.calibration import calibration_study
+from gold_silver_statarb.data.market import SCENARIOS, Pair, synchronize, synthetic_quotes
+from gold_silver_statarb.data.storage import load_quotes, provenance
 from gold_silver_statarb.models import (
     Kalman,
     econometrics,
@@ -24,6 +26,7 @@ from gold_silver_statarb.models import (
     trailing_z,
 )
 from gold_silver_statarb.regime import features, fit_regimes
+from gold_silver_statarb.reporting import write_html
 from gold_silver_statarb.risk import legging_stress, paired_volatility, shocked_pair, volatility_scale
 from gold_silver_statarb.simulation import Policy, Signal, simulate
 from gold_silver_statarb.validation import (
@@ -175,6 +178,15 @@ def evaluate(train: list[Pair], test: list[Pair], policy: Policy) -> dict[str, A
         history: Any = result["history"]
         equities = [float(row["equity"]) for row in history]
         metrics = performance(equities, policy.capital)
+        trades: Any = result["trades"]
+        metrics.update(
+            turnover=sum(float(t["turnover"]) for t in trades),
+            transaction_costs=float(history[-1]["costs"]),
+            fill_count=float(len(trades)),
+            rebalancing_costs=sum(float(t["total"]) for t in trades if t["reason"] == "rebalance"),
+            max_gross_notional=max(float(row["gross_exposure"]) for row in history),
+            max_abs_net_notional=max(abs(float(row["net_exposure"])) for row in history),
+        )
         returns = [
             b / a - 1
             for a, b in zip([policy.capital, *equities[:-1]], equities, strict=True)
@@ -312,90 +324,32 @@ def experiment(
     return report
 
 
-def write_html(report: dict[str, Any], path: Path) -> None:
-    """Generate interactive charts from actual experiment records, offline."""
-    go = import_module("plotly.graph_objects")
-    subplots = import_module("plotly.subplots")
-    fig = subplots.make_subplots(
-        rows=4,
-        cols=2,
-        subplot_titles=(
-            "Normalized prices",
-            "Gold/silver ratio",
-            "Hedge coefficients",
-            "Spread and innovation",
-            "Net equity",
-            "Drawdown",
-            "Gold and silver P&L (Kalman)",
-            "Transaction costs (Kalman)",
-        ),
-    )
-    market = report["market"]
-    dates = [r[0] for r in market]
-    for name, column in (("Gold", 2), ("Silver", 5)):
-        fig.add_trace(
-            go.Scatter(x=dates, y=[r[column] / market[0][column] for r in market], name=name),
-            row=1,
-            col=1,
-        )
-    fig.add_trace(go.Scatter(x=dates, y=[r[2] / r[5] for r in market], name="Ratio"), row=1, col=2)
-    details = report["holdout"]["models"]["rows"]
-    for name in ("static_beta", "rolling_beta", "kalman_prior_beta"):
-        fig.add_trace(
-            go.Scatter(
-                x=[r["timestamp"] for r in details], y=[r.get(name) for r in details], name=name
-            ),
-            row=2,
-            col=1,
-        )
-    for name in ("spread_z", "innovation_z"):
-        fig.add_trace(
-            go.Scatter(
-                x=[r["timestamp"] for r in details], y=[r.get(name) for r in details], name=name
-            ),
-            row=2,
-            col=2,
-        )
-    for name, outcome in report["holdout"]["strategies"].items():
-        history = outcome["simulation"]["history"]
-        t = [r["timestamp"] for r in history]
-        fig.add_trace(go.Scatter(x=t, y=[r["equity"] for r in history], name=name), row=3, col=1)
-        fig.add_trace(
-            go.Scatter(x=t, y=[r["drawdown"] for r in history], name=name + " DD"), row=3, col=2
-        )
-    history = report["holdout"]["strategies"]["kalman"]["simulation"]["history"]
-    for name in ("gold_pnl", "silver_pnl", "costs"):
-        fig.add_trace(
-            go.Scatter(
-                x=[r["timestamp"] for r in history], y=[r[name] for r in history], name=name
-            ),
-            row=4,
-            col=2 if name == "costs" else 1,
-        )
-    fig.update_layout(
-        height=1400, title="Gold-silver research — " + report["manifest"]["data_kind"]
-    )
-    fig.write_html(str(path), include_plotlyjs=True)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--observations", type=int, default=600)
     parser.add_argument("--scenario", choices=SCENARIOS, default="cointegrated")
-    parser.add_argument("--csv", type=Path)
+    parser.add_argument("--data", "--csv", dest="data_path", type=Path)
+    parser.add_argument("--permission-reference")
+    parser.add_argument("--skip-calibration", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("research-output"))
     parser.add_argument("--no-html", action="store_true")
     args = parser.parse_args(argv)
+    if args.data_path and not args.permission_reference:
+        parser.error("local data requires a permission reference")
     quotes = (
-        load_csv(args.csv)
-        if args.csv
+        load_quotes(args.data_path)
+        if args.data_path
         else synthetic_quotes(args.observations, args.seed, args.scenario)
     )
     rows = synchronize(quotes, timedelta(0))
     report = experiment(
-        rows, Policy(), "user-supplied" if args.csv else "synthetic", args.seed, args.scenario
+        rows, Policy(), "user-supplied" if args.data_path else "synthetic", args.seed, args.scenario
     )
+    if args.data_path:
+        report["manifest"]["source_file"] = provenance(args.data_path, "user-supplied", args.permission_reference)
+    elif not args.skip_calibration:
+        report["calibration"] = calibration_study()
     args.output.mkdir(parents=True, exist_ok=True)
     if args.no_html:
         report["manifest"]["artifacts"] = ["research.json"]
