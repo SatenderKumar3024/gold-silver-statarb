@@ -27,7 +27,12 @@ from gold_silver_statarb.models import (
 )
 from gold_silver_statarb.regime import features, fit_regimes
 from gold_silver_statarb.reporting import write_html
-from gold_silver_statarb.risk import legging_stress, paired_volatility, shocked_pair, volatility_scale
+from gold_silver_statarb.risk import (
+    legging_stress,
+    paired_volatility,
+    shocked_pair,
+    volatility_scale,
+)
 from gold_silver_statarb.simulation import Policy, Signal, simulate
 from gold_silver_statarb.validation import (
     block_interval,
@@ -47,9 +52,10 @@ def signal_sets(
     eligible_training(train)
     if window < 3 or window > len(train):
         raise ValueError("invalid trailing window")
-    if test and (test[0].timestamp <= train[-1].timestamp or any(
-        a.timestamp >= b.timestamp for a, b in zip(test[:-1], test[1:], strict=True)
-    )):
+    if test and (
+        test[0].timestamp <= train[-1].timestamp
+        or any(a.timestamp >= b.timestamp for a, b in zip(test[:-1], test[1:], strict=True))
+    ):
         raise ValueError("test observations must follow training chronologically")
     step = train[1].timestamp - train[0].timestamp
     previous_time = train[-1].timestamp
@@ -82,7 +88,13 @@ def signal_sets(
         if grid_broken:
             for name in MODELS:
                 signals[name].append(Signal(None, 1.0, False))
-            details.append({"timestamp": row.timestamp.isoformat(), "eligible": False, "reason": "refit required after stale or irregular grid"})
+            details.append(
+                {
+                    "timestamp": row.timestamp.isoformat(),
+                    "eligible": False,
+                    "reason": "refit required after stale or irregular grid",
+                }
+            )
             continue
         a, b = math.log(row.silver.mid), math.log(row.gold.mid)
         ratio = b - a
@@ -105,7 +117,9 @@ def signal_sets(
         allowed = screened and 0.05 <= static.beta <= 5
         dynamic_allowed = allowed and 0.05 <= beta <= 5
         silver_recent = [j - i for i, j in zip(x[-window:-1], x[-window + 1 :], strict=True)]
-        realized = paired_volatility([*recent, latest_return], [*silver_recent, a - x[-1]], max(0.05, beta))
+        realized = paired_volatility(
+            [*recent, latest_return], [*silver_recent, a - x[-1]], max(0.05, beta)
+        )
         size_scale = volatility_scale(realized, max(target_vol, 1e-8))
         signals["cash"].append(Signal(None, 1.0, False))
         signals["ratio"].append(Signal(zr, 1.0, True))
@@ -116,8 +130,11 @@ def signal_sets(
         signals["kalman"].append(Signal(zk, beta, dynamic_allowed, size_scale, True))
         signals["adaptive"].append(
             Signal(
-                zk, beta, dynamic_allowed and stable and (probability is None or probability < 0.5),
-                size_scale, True,
+                zk,
+                beta,
+                dynamic_allowed and stable and (probability is None or probability < 0.5),
+                size_scale,
+                True,
             )
         )
         details.append(
@@ -247,9 +264,22 @@ def experiment(
         )
     parameter_sensitivity = []
     for entry in (1.5, 2.0, 2.5):
-        variant = replace(policy, entry=entry, exit=min(policy.exit, entry / 2), stop=max(policy.stop, entry + 0.5))
+        variant = replace(
+            policy,
+            entry=entry,
+            exit=min(policy.exit, entry / 2),
+            stop=max(policy.stop, entry + 0.5),
+        )
         result = evaluate(train, development, variant)
-        parameter_sensitivity.append({"entry": entry, "returns": {name: data["metrics"]["total_return"] for name, data in result["strategies"].items()}})
+        parameter_sensitivity.append(
+            {
+                "entry": entry,
+                "returns": {
+                    name: data["metrics"]["total_return"]
+                    for name, data in result["strategies"].items()
+                },
+            }
+        )
     stress = []
     if len(holdout) > 3 and holdout[0].eligible:
         stress_rows = [holdout[0], *[shocked_pair(r, 0.05, -0.05, 3) for r in holdout[1:4]]]
@@ -347,7 +377,9 @@ def main(argv: list[str] | None = None) -> int:
         rows, Policy(), "user-supplied" if args.data_path else "synthetic", args.seed, args.scenario
     )
     if args.data_path:
-        report["manifest"]["source_file"] = provenance(args.data_path, "user-supplied", args.permission_reference)
+        report["manifest"]["source_file"] = provenance(
+            args.data_path, "user-supplied", args.permission_reference
+        )
     elif not args.skip_calibration:
         report["calibration"] = calibration_study()
     args.output.mkdir(parents=True, exist_ok=True)
