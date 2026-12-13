@@ -300,7 +300,7 @@ sequenceDiagram
     S->>L: Apply paired fill and explicit costs
     L-->>S: Cash, realized and unrealized PnL
     S->>L: Mark both legs at each event
-    L-->>M: Exposure and drawdown used by simulation gates
+    L-->>S: Exposure and drawdown used by simulation gates
 ~~~
 
 For each traded leg, the simulator charges half the full bid-ask spread, slippage and commission once per quantity change.
