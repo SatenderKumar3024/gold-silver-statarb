@@ -5,3 +5,4 @@ pandas==2.2.3
 statsmodels==0.14.6
 hmmlearn==0.3.3
 plotly==6.5.2
+pyarrow==26.0.1
