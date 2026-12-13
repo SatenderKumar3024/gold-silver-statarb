@@ -1,0 +1,29 @@
+[project]
+name = "gold-silver-statarb"
+version = "0.1.0.dev0"
+description = "Offline gold-silver statistical arbitrage research foundation."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = []
+
+[project.scripts]
+gold-silver-statarb = "gold_silver_statarb.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
