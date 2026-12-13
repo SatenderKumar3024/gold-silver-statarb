@@ -1,0 +1,16 @@
+name: Feature request
+description: Propose an independently verifiable improvement
+title: "feat: "
+body:
+  - type: textarea
+    id: requirement
+    attributes:
+      label: Requirement and intended scope
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance tests and limitations
+    validations:
+      required: true
