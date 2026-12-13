@@ -6,13 +6,32 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from gold_silver_statarb.data.market import SCENARIOS, Quote, load_csv, synchronize, synthetic_quotes
+from gold_silver_statarb.data.market import (
+    SCENARIOS,
+    Quote,
+    load_csv,
+    synchronize,
+    synthetic_quotes,
+)
 from gold_silver_statarb.models import Hedge, Kalman, econometrics, mean_reversion, ols, trailing_z
 from gold_silver_statarb.regime import GaussianRegime, features
 from gold_silver_statarb.research import clean, experiment, fingerprint, signal_sets
-from gold_silver_statarb.simulation import Leg, Policy, Portfolio, Signal, fill, hedge_quantities, simulate
+from gold_silver_statarb.simulation import (
+    Leg,
+    Policy,
+    Portfolio,
+    Signal,
+    fill,
+    hedge_quantities,
+    simulate,
+)
 from gold_silver_statarb.validation import (
-    block_interval, eligible_training, holm, partitions, performance, walk_windows,
+    block_interval,
+    eligible_training,
+    holm,
+    partitions,
+    performance,
+    walk_windows,
 )
 
 
@@ -54,7 +73,9 @@ def test_validation_and_alignment(tmp_path) -> None:
     assert synchronize([g2, s, g], timedelta(hours=1))[0].eligible
     assert all(r.gold.timestamp <= r.timestamp and r.silver.timestamp <= r.timestamp for r in rows)
     path = tmp_path / "quotes.csv"
-    path.write_text("timestamp,symbol,mid,spread_bps\n2020-01-01T00:00:00+00:00,XAUUSD,1800,2\n2020-01-01T00:00:00+00:00,XAGUSD,25,2\n")
+    path.write_text(
+        "timestamp,symbol,mid,spread_bps\n2020-01-01T00:00:00+00:00,XAUUSD,1800,2\n2020-01-01T00:00:00+00:00,XAGUSD,25,2\n"
+    )
     assert len(load_csv(path)) == 2
     path.write_text("price\n1\n")
     with pytest.raises(ValueError):
@@ -156,8 +177,13 @@ def test_ledger_and_costs() -> None:
 
 def test_simulation_causal_and_reconciles() -> None:
     rows = pairs(30)[:5]
-    signals = [Signal(-2.5, 1, True), Signal(-2.5, 1, True), Signal(0, 1, True),
-               Signal(0, 1, True), Signal(None, 1, False)]
+    signals = [
+        Signal(-2.5, 1, True),
+        Signal(-2.5, 1, True),
+        Signal(0, 1, True),
+        Signal(0, 1, True),
+        Signal(None, 1, False),
+    ]
     result = simulate(rows, signals, Policy())
     trades = result["trades"]
     assert [t["index"] for t in trades] == [1, 3]
@@ -183,9 +209,14 @@ def test_validation_metrics() -> None:
     assert holm([0.01, 0.04, 0.02]) == pytest.approx([0.03, 0.04, 0.04])
     assert block_interval([2.0] * 20, 4) == (2.0, 2.0)
     assert performance([110, 99, 105], 100)["max_drawdown"] == pytest.approx(0.1)
-    for call in (lambda: partitions(20), lambda: walk_windows(20, 10, 2),
-                 lambda: holm([-0.1]), lambda: block_interval([1], 2),
-                 lambda: performance([], 100), lambda: eligible_training(pairs(30))):
+    for call in (
+        lambda: partitions(20),
+        lambda: walk_windows(20, 10, 2),
+        lambda: holm([-0.1]),
+        lambda: block_interval([1], 2),
+        lambda: performance([], 100),
+        lambda: eligible_training(pairs(30)),
+    ):
         with pytest.raises(ValueError):
             call()
 
@@ -195,7 +226,7 @@ def test_pipeline_and_future_perturbation() -> None:
     train, test = rows[:180], rows[180:200]
     first, _ = signal_sets(train, test, True)
     second, _ = signal_sets(train, test + rows[200:220], True)
-    assert all(first[name] == second[name][:len(test)] for name in first)
+    assert all(first[name] == second[name][: len(test)] for name in first)
     report = experiment(rows, Policy(), "synthetic", 42, "cointegrated")
     assert report["manifest"]["splits"] == {"train": 180, "development": 60, "holdout": 60}
     assert report["holdout"]["strategies"]["cash"]["metrics"]["total_return"] == 0
@@ -208,6 +239,7 @@ def test_optional_econometrics_reference() -> None:
     pytest.importorskip("statsmodels")
     np = pytest.importorskip("numpy")
     from statsmodels.tsa.stattools import coint
+
     rows = pairs(600)
     x = [math.log(r.silver.mid) for r in rows]
     y = [math.log(r.gold.mid) for r in rows]
