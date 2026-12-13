@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this research software, cite the repository and commit."
+title: "Gold-Silver Statistical Arbitrage & Regime Research Engine"
+type: software
+authors:
+  - family-names: Kumar
+    given-names: Satender
+repository-code: "https://github.com/SatenderKumar3024/gold-silver-statarb"
+license: MIT
