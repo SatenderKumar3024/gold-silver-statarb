@@ -37,7 +37,7 @@ def block_interval(
     rng = random.Random(seed)
     draws = []
     for _ in range(replicates):
-        sample = []
+        sample: list[float] = []
         while len(sample) < n:
             start = rng.randrange(n)
             sample.extend(values[(start + j) % n] for j in range(block))
