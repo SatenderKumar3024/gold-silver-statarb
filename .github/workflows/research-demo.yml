@@ -28,7 +28,7 @@ jobs:
       - run: uv pip install pytest==9.0.2 pytest-cov==7.1.0 ruff==0.11.13 mypy==1.15.0
       - name: Resolve optional research environment
         run: |
-          if [ ! -f requirements-research.lock ]; then
+          if [ ! -f requirements-research.lock ] || ! grep -q '^pyarrow==26.0.1 ' requirements-research.lock; then
             uv pip compile requirements-research.in --generate-hashes --python-version 3.12 -o requirements-research.lock
             python -c 'import json; from pathlib import Path; print("LOCK_JSON=" + json.dumps(Path("requirements-research.lock").read_text()))'
           fi
