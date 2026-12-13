@@ -9,24 +9,38 @@ def write_html(report: dict[str, Any], path: Path) -> None:
     go = import_module("plotly.graph_objects")
     subplots = import_module("plotly.subplots")
     titles = (
-        "Normalized synthetic prices", "Gold/silver price ratio",
-        "Trailing Pearson return correlation", "Training-test p-values (different nulls)",
-        "Static and dynamic hedge ratios", "One-step-ahead innovations",
-        "Posterior hedge uncertainty", "Static log-price residual",
-        "Spread and innovation Z-scores", "Training half-life (events)",
-        "Forward regime probabilities", "HMM transition matrix",
-        "Kalman order events", "Gross versus net equity",
-        "Drawdown comparison", "Leg-level P&L",
-        "Transaction cost components", "Gross and net notional exposure",
-        "Development parameter sensitivity", "Walk-forward net returns",
+        "Normalized synthetic prices",
+        "Gold/silver price ratio",
+        "Trailing Pearson return correlation",
+        "Training-test p-values (different nulls)",
+        "Static and dynamic hedge ratios",
+        "One-step-ahead innovations",
+        "Posterior hedge uncertainty",
+        "Static log-price residual",
+        "Spread and innovation Z-scores",
+        "Training half-life (events)",
+        "Forward regime probabilities",
+        "HMM transition matrix",
+        "Kalman order events",
+        "Gross versus net equity",
+        "Drawdown comparison",
+        "Leg-level P&L",
+        "Transaction cost components",
+        "Gross and net notional exposure",
+        "Development parameter sensitivity",
+        "Walk-forward net returns",
     )
     fig = subplots.make_subplots(rows=10, cols=2, subplot_titles=titles, vertical_spacing=0.035)
 
     def line(panel: int, x: list[Any], y: list[Any], name: str) -> None:
-        fig.add_trace(go.Scatter(x=x, y=y, name=name), row=(panel - 1) // 2 + 1, col=(panel - 1) % 2 + 1)
+        fig.add_trace(
+            go.Scatter(x=x, y=y, name=name), row=(panel - 1) // 2 + 1, col=(panel - 1) % 2 + 1
+        )
 
     def bar(panel: int, x: list[Any], y: list[Any], name: str) -> None:
-        fig.add_trace(go.Bar(x=x, y=y, name=name), row=(panel - 1) // 2 + 1, col=(panel - 1) % 2 + 1)
+        fig.add_trace(
+            go.Bar(x=x, y=y, name=name), row=(panel - 1) // 2 + 1, col=(panel - 1) % 2 + 1
+        )
 
     market = report["market"]
     dates = [r[0] for r in market]
@@ -55,20 +69,33 @@ def write_html(report: dict[str, Any], path: Path) -> None:
     for name in ("spread_z", "innovation_z"):
         line(9, times, [r.get(name) for r in details], name)
     bar(10, ["Training AR(1)"], [holdout["models"]["mean_reversion"].get("half_life")], "Half-life")
-    line(11, times, [r.get("high_variance_probability") for r in details], "High-variance probability")
+    line(
+        11,
+        times,
+        [r.get("high_variance_probability") for r in details],
+        "High-variance probability",
+    )
     line(11, times, [int(r.get("stable_regime", False)) for r in details], "Stable baseline")
     transition = holdout["models"].get("hmm_transition")
     if transition is not None:
-        fig.add_trace(go.Heatmap(z=transition, x=["Low", "High"], y=["Low", "High"], zmin=0, zmax=1), row=6, col=2)
+        fig.add_trace(
+            go.Heatmap(z=transition, x=["Low", "High"], y=["Low", "High"], zmin=0, zmax=1),
+            row=6,
+            col=2,
+        )
     strategies = holdout["strategies"]
     simulation = strategies["kalman"]["simulation"]
     trades = simulation["trades"]
     fig.add_trace(
         go.Scatter(
-            x=[r["timestamp"] for r in trades], y=[r["direction"] for r in trades],
-            text=[r.get("reason", "order") for r in trades], mode="markers", name="Order direction",
+            x=[r["timestamp"] for r in trades],
+            y=[r["direction"] for r in trades],
+            text=[r.get("reason", "order") for r in trades],
+            mode="markers",
+            name="Order direction",
         ),
-        row=7, col=1,
+        row=7,
+        col=1,
     )
     for name, outcome in strategies.items():
         history = outcome["simulation"]["history"]
@@ -89,16 +116,27 @@ def write_html(report: dict[str, Any], path: Path) -> None:
         names = list(strategies)
         fig.add_trace(
             go.Heatmap(
-                x=[str(r["entry"]) for r in sensitivity], y=names,
+                x=[str(r["entry"]) for r in sensitivity],
+                y=names,
                 z=[[r["returns"][name] for r in sensitivity] for name in names],
-                colorscale="RdBu", zmid=0,
-            ), row=10, col=1,
+                colorscale="RdBu",
+                zmid=0,
+            ),
+            row=10,
+            col=1,
         )
     walk = report["walk_forward"]
     for name in strategies:
-        line(20, [str(r["test"][0]) for r in walk], [r["returns"][name] for r in walk], name + " fold")
+        line(
+            20,
+            [str(r["test"][0]) for r in walk],
+            [r["returns"][name] for r in walk],
+            name + " fold",
+        )
     fig.update_layout(
-        height=3200, title="Gold-silver research | " + report["manifest"]["data_kind"]
+        height=3200,
+        title="Gold-silver research | "
+        + report["manifest"]["data_kind"]
         + " | No live execution or empirical profitability claim",
         legend={"orientation": "h", "y": -0.025},
     )
