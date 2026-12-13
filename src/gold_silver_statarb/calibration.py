@@ -32,9 +32,7 @@ def calibration_study(seeds: tuple[int, ...] = (7, 19, 42, 81)) -> dict[str, obj
                     }
                 )
             except (ValueError, ArithmeticError) as exc:
-                trials.append(
-                    {"scenario": scenario, "seed": seed, "status": type(exc).__name__}
-                )
+                trials.append({"scenario": scenario, "seed": seed, "status": type(exc).__name__})
     counts = {}
     for scenario in ("cointegrated", "independent", "correlated", "break"):
         subset = [t for t in trials if t["scenario"] == scenario]
