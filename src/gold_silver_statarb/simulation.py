@@ -21,6 +21,9 @@ class Policy:
     drawdown_limit: float = 0.15
     gold_step: float = 0.01
     silver_step: float = 0.1
+    rebalance_every: int = 5
+    max_gold_oz: float = 1000.0
+    max_silver_oz: float = 100_000.0
 
     def __post_init__(self) -> None:
         values = (
@@ -35,6 +38,8 @@ class Policy:
             self.drawdown_limit,
             self.gold_step,
             self.silver_step,
+            self.max_gold_oz,
+            self.max_silver_oz,
         )
         if not all(math.isfinite(v) for v in values):
             raise ValueError("nonfinite policy")
@@ -50,6 +55,9 @@ class Policy:
             and 0 < self.drawdown_limit < 1
             and self.gold_step > 0
             and self.silver_step > 0
+            and self.rebalance_every >= 1
+            and self.max_gold_oz > 0
+            and self.max_silver_oz > 0
         ):
             raise ValueError("invalid execution policy")
 
@@ -59,6 +67,8 @@ class Signal:
     z: float | None
     beta: float
     allowed: bool
+    size_scale: float = 1.0
+    rebalance: bool = False
 
 
 @dataclass(slots=True)
@@ -120,6 +130,8 @@ def hedge_quantities(
     s = rounded(silver_notional, row.silver.mid, policy.silver_step)
     if g == 0 or s == 0:
         raise ValueError("quantity rounding removed a hedge leg")
+    if abs(g) > policy.max_gold_oz or abs(s) > policy.max_silver_oz:
+        raise ValueError("maximum quantity exceeded")
     return g, s
 
 
@@ -157,18 +169,20 @@ def simulate(rows: list[Pair], signals: list[Signal], policy: Policy) -> dict[st
     book = Portfolio(policy.capital)
     history: list[dict[str, object]] = []
     trades: list[dict[str, object]] = []
-    pending: tuple[int, int, float] | None = None
-    direction, entered = 0, 0
+    pending: tuple[int, int, float, float, str] | None = None
+    direction, entered, last_rebalance = 0, 0, 0
     rejected = 0
     peak = policy.capital
     suspended = False
     for i, (row, signal) in enumerate(zip(rows, signals, strict=True)):
         if pending is not None and i >= pending[0]:
-            _, target, beta = pending
+            _, target, beta, scale, reason = pending
             if row.eligible:
                 try:
                     equity = book.equity(row)
-                    budget = equity * policy.gross_fraction * 0.99
+                    if not math.isfinite(scale) or not 0 < scale <= 1:
+                        raise ValueError("invalid volatility scale")
+                    budget = equity * policy.gross_fraction * 0.99 * scale
                     g, s = hedge_quantities(target, beta, budget, row, policy)
                     net = abs(g * row.gold.mid + s * row.silver.mid)
                     gross = abs(g * row.gold.mid) + abs(s * row.silver.mid)
@@ -182,12 +196,15 @@ def simulate(rows: list[Pair], signals: list[Signal], policy: Policy) -> dict[st
                             "timestamp": row.timestamp.isoformat(),
                             "index": i,
                             "direction": target,
+                            "reason": reason,
                             "gold_oz": g,
                             "silver_oz": s,
                             **costs,
                         }
                     )
-                    direction, entered = target, i
+                    if target != direction:
+                        entered = i
+                    direction, last_rebalance = target, i
                 except ValueError:
                     rejected += 1
                 pending = None
@@ -216,7 +233,15 @@ def simulate(rows: list[Pair], signals: list[Signal], policy: Policy) -> dict[st
                     and (abs(signal.z) <= policy.exit or abs(signal.z) >= policy.stop)
                 )
             ):
-                pending = (i + policy.delay, 0, 1.0)
+                pending = (i + policy.delay, 0, 1.0, 1.0, "exit")
+            elif (
+                direction
+                and signal.allowed
+                and row.eligible
+                and signal.rebalance
+                and i - last_rebalance >= policy.rebalance_every
+            ):
+                pending = (i + policy.delay, direction, signal.beta, signal.size_scale, "rebalance")
             elif (
                 not direction
                 and not suspended
@@ -226,7 +251,13 @@ def simulate(rows: list[Pair], signals: list[Signal], policy: Policy) -> dict[st
                 and math.isfinite(signal.z)
                 and policy.entry <= abs(signal.z) < policy.stop
             ):
-                pending = (i + policy.delay, -1 if signal.z > 0 else 1, signal.beta)
+                pending = (
+                    i + policy.delay,
+                    -1 if signal.z > 0 else 1,
+                    signal.beta,
+                    signal.size_scale,
+                    "entry",
+                )
         history.append(
             {
                 "timestamp": row.timestamp.isoformat(),
@@ -236,8 +267,13 @@ def simulate(rows: list[Pair], signals: list[Signal], policy: Policy) -> dict[st
                 "drawdown": drawdown,
                 "gross_exposure": gross,
                 "net_exposure": net,
+                "gold_realized_pnl": book.gold.realized,
+                "gold_unrealized_pnl": book.gold.unrealized(row.gold.mid),
+                "silver_realized_pnl": book.silver.realized,
+                "silver_unrealized_pnl": book.silver.unrealized(row.silver.mid),
                 "gold_pnl": book.gold.realized + book.gold.unrealized(row.gold.mid),
                 "silver_pnl": book.silver.realized + book.silver.unrealized(row.silver.mid),
+                "cash": book.cash,
                 "gold_oz": book.gold.quantity,
                 "silver_oz": book.silver.quantity,
                 "eligible": row.eligible,
